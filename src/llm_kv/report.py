@@ -325,7 +325,9 @@ def generate_reports(repo_root: Path) -> None:
         colab_lines = [
             "## Measured on Colab Pro GPU (Real Open-Weight Models)",
             "",
-            "Real GPU needle-in-a-haystack runs from `results/colab/*.jsonl` (`is_simulated=false`).",
+            "Real GPU needle-in-a-haystack runs from `results/colab/*.jsonl` (`is_simulated=false`). "
+            "`Qwen/Qwen2.5-7B-Instruct` sweeps require >= 30 GB VRAM (A100); optional local "
+            "`llama.cpp` / `mlx-lm` audits remain unrun where those binaries are absent.",
             "",
             "| Model | GPU | Ctx | Method | KV B/tok | KV bits | Recall | Prefill (tok/s) | TPOT (ms) |",
             "| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |",
@@ -353,6 +355,7 @@ def generate_reports(repo_root: Path) -> None:
                 f"| {prefill} | {tpot} |"
             )
         colab_block = [*colab_lines, ""]
+        colab_readme_md = "\n".join(["### " + colab_lines[0].removeprefix("## "), *colab_lines[1:]])
     else:
         colab_block = [
             "## Not yet run (Colab Pro GPU / real-engine audits)",
@@ -372,6 +375,9 @@ def generate_reports(repo_root: Path) -> None:
             "```",
             "",
         ]
+        colab_readme_md = "\n".join(
+            ["### " + colab_block[0].removeprefix("## "), *colab_block[1:-1]]
+        )
 
     results_doc = [
         "# Results (Synthetic Attention Simulation)",
@@ -414,4 +420,5 @@ def generate_reports(repo_root: Path) -> None:
         text = _replace_marker_block(text, "depth", depth_md)
         text = _replace_marker_block(text, "kivi", kivi_md)
         text = _replace_marker_block(text, "multilayer", multilayer_md)
+        text = _replace_marker_block(text, "colab", colab_readme_md)
         readme_path.write_text(text, encoding="utf-8")

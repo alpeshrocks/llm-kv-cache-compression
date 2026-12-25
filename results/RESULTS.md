@@ -73,7 +73,7 @@ Source files:
 
 ## Measured on Colab Pro GPU (Real Open-Weight Models)
 
-Real GPU needle-in-a-haystack runs from `results/colab/*.jsonl` (`is_simulated=false`).
+Real GPU needle-in-a-haystack runs from `results/colab/*.jsonl` (`is_simulated=false`). `Qwen/Qwen2.5-7B-Instruct` sweeps require >= 30 GB VRAM (A100); optional local `llama.cpp` / `mlx-lm` audits remain unrun where those binaries are absent.
 
 | Model | GPU | Ctx | Method | KV B/tok | KV bits | Recall | Prefill (tok/s) | TPOT (ms) |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
