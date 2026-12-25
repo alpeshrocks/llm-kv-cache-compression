@@ -315,6 +315,64 @@ def generate_reports(repo_root: Path) -> None:
 
     write_budget_recall_svg(sweep_records, repo_root / "docs" / "kv_budget_vs_recall.svg")
 
+    colab_dir = results_dir / "colab"
+    colab_records: list[RunRecord] = []
+    if colab_dir.is_dir():
+        for cf in sorted(colab_dir.glob("*.jsonl")):
+            colab_records.extend(load_run_records(cf))
+
+    if colab_records:
+        colab_lines = [
+            "## Measured on Colab Pro GPU (Real Open-Weight Models)",
+            "",
+            "Real GPU needle-in-a-haystack runs from `results/colab/*.jsonl` (`is_simulated=false`).",
+            "",
+            "| Model | GPU | Ctx | Method | KV B/tok | KV bits | Recall | Prefill (tok/s) | TPOT (ms) |",
+            "| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        for rec in colab_records:
+            b_tok = (
+                f"{rec.memory.kv_bytes_per_token:.1f}"
+                if rec.memory and rec.memory.kv_bytes_per_token is not None
+                else "-"
+            )
+            recall = f"{rec.quality.value * 100.0:.0f}%" if rec.quality is not None else "-"
+            prefill = (
+                f"{rec.latency.prefill_tok_s:.0f}"
+                if rec.latency and rec.latency.prefill_tok_s is not None
+                else "-"
+            )
+            tpot = (
+                f"{rec.latency.tpot_ms_p50:.2f}"
+                if rec.latency and rec.latency.tpot_ms_p50 is not None
+                else "-"
+            )
+            colab_lines.append(
+                f"| `{rec.model.name}` | `{rec.hardware.chip_or_gpu}` | {rec.config.context_len} "
+                f"| `{rec.config.method}` | {b_tok} | {rec.model.kv_bits:.2f} | {recall} "
+                f"| {prefill} | {tpot} |"
+            )
+        colab_block = [*colab_lines, ""]
+    else:
+        colab_block = [
+            "## Not yet run (Colab Pro GPU / real-engine audits)",
+            "",
+            "These sweeps require a GPU or local engine binaries plus model weights and have NOT been run here:",
+            "",
+            "```bash",
+            "# Colab Pro L4/A100 long-context sweep (4k-32k) on Qwen/Qwen2.5-1.5B-Instruct / 7B-Instruct",
+            "python scripts/run_colab.py --model Qwen/Qwen2.5-1.5B-Instruct --context-lens 4096 8192 16384 32768",
+            "python scripts/run_colab.py --model Qwen/Qwen2.5-7B-Instruct --context-lens 4096 8192 16384",
+            "",
+            "# Optional local llama.cpp KV quantization audit (if llama-bench is installed)",
+            "llama-bench -m <model.gguf> -p 4096 -n 128 -ctk f16,q8_0,q4_0 -ctv f16,q8_0,q4_0",
+            "",
+            "# Optional local mlx-lm KV quantization audit (if mlx_lm and local weights are installed)",
+            'python -m mlx_lm.generate --model <local-mlx-model> --kv-bits 4 --kv-group-size 64 --prompt "<prompt>" --max-tokens 32',
+            "```",
+            "",
+        ]
+
     results_doc = [
         "# Results (Synthetic Attention Simulation)",
         "",
@@ -344,22 +402,7 @@ def generate_reports(repo_root: Path) -> None:
         "",
         multilayer_md,
         "",
-        "## Not yet run (Colab Pro GPU / real-engine audits)",
-        "",
-        "These sweeps require a GPU or local engine binaries plus model weights and have NOT been run here:",
-        "",
-        "```bash",
-        "# Colab Pro L4/A100 long-context sweep (4k-32k) on Qwen/Qwen2.5-1.5B-Instruct / 7B-Instruct",
-        "python scripts/run_colab.py --model Qwen/Qwen2.5-1.5B-Instruct --context-lens 4096 8192 16384 32768",
-        "python scripts/run_colab.py --model Qwen/Qwen2.5-7B-Instruct --context-lens 4096 8192 16384",
-        "",
-        "# Optional local llama.cpp KV quantization audit (if llama-bench is installed)",
-        "llama-bench -m <model.gguf> -p 4096 -n 128 -ctk f16,q8_0,q4_0 -ctv f16,q8_0,q4_0",
-        "",
-        "# Optional local mlx-lm KV quantization audit (if mlx_lm and local weights are installed)",
-        'python -m mlx_lm.generate --model <local-mlx-model> --kv-bits 4 --kv-group-size 64 --prompt "<prompt>" --max-tokens 32',
-        "```",
-        "",
+        *colab_block,
     ]
     results_dir.mkdir(parents=True, exist_ok=True)
     (results_dir / "RESULTS.md").write_text("\n".join(results_doc), encoding="utf-8")

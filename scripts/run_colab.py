@@ -1,7 +1,8 @@
 """Colab Pro GPU sweep script for real long-context KV-cache compression runs.
 
 Intended for L4/A100 GPUs using ungated Qwen2.5-Instruct models.
-Not executed on the local laptop environment.
+Supports both legacy ``DynamicCache.key_cache/value_cache`` and newer
+``DynamicCache.layers[i].keys/values`` APIs in ``transformers``.
 """
 
 from __future__ import annotations
@@ -34,7 +35,6 @@ def _detect_cuda_hardware() -> HardwareInfo:
     props = torch.cuda.get_device_properties(0)
     mem_gb = round(props.total_memory / (1024**3), 2)
     name = str(props.name)
-    # Approximate HBM/GDDR6 peak bandwidth lookup for common Colab GPUs.
     bw_gbps = 300.0
     if "A100" in name:
         bw_gbps = 1935.0 if mem_gb >= 70 else 1555.0
@@ -52,6 +52,31 @@ def _detect_cuda_hardware() -> HardwareInfo:
     )
 
 
+def _get_cache_layer_count(pkv: Any) -> int:
+    if hasattr(pkv, "key_cache"):
+        return len(pkv.key_cache)
+    if hasattr(pkv, "layers"):
+        return len(pkv.layers)
+    return len(pkv)
+
+
+def _get_layer_kv(pkv: Any, idx: int) -> tuple[Any, Any]:
+    if hasattr(pkv, "key_cache"):
+        return pkv.key_cache[idx], pkv.value_cache[idx]
+    layer = pkv.layers[idx]
+    return layer.keys, layer.values
+
+
+def _set_layer_kv(pkv: Any, idx: int, k: Any, v: Any) -> None:
+    if hasattr(pkv, "key_cache"):
+        pkv.key_cache[idx] = k
+        pkv.value_cache[idx] = v
+        return
+    layer = pkv.layers[idx]
+    layer.keys = k
+    layer.values = v
+
+
 def _compress_cache_for_method(
     past_key_values: Any,
     method: str,
@@ -63,15 +88,15 @@ def _compress_cache_for_method(
     """
     import torch
 
-    num_layers = len(past_key_values)
+    num_layers = _get_cache_layer_count(past_key_values)
     total_bytes = 0
     total_fp16 = 0
-    seq_len = int(past_key_values.key_cache[0].shape[2])
+    k0, _ = _get_layer_kv(past_key_values, 0)
+    seq_len = int(k0.shape[2])
     budget_tokens = max(16, math.floor(seq_len * budget_frac))
 
     for layer_idx in range(num_layers):
-        k = past_key_values.key_cache[layer_idx]
-        v = past_key_values.value_cache[layer_idx]
+        k, v = _get_layer_kv(past_key_values, layer_idx)
         total_fp16 += fp16_kv_bytes(int(k.numel()), int(v.numel()))
 
         if method == "full_fp16":
@@ -79,24 +104,26 @@ def _compress_cache_for_method(
         elif method == "sliding_window":
             k_new = k[:, :, -budget_tokens:, :].contiguous()
             v_new = v[:, :, -budget_tokens:, :].contiguous()
-            past_key_values.key_cache[layer_idx] = k_new
-            past_key_values.value_cache[layer_idx] = v_new
+            _set_layer_kv(past_key_values, layer_idx, k_new, v_new)
             total_bytes += fp16_kv_bytes(int(k_new.numel()), int(v_new.numel()))
         elif method == "streaming_llm":
             n_sink = 4
             win = max(1, budget_tokens - n_sink)
             k_new = torch.cat([k[:, :, :n_sink, :], k[:, :, -win:, :]], dim=2).contiguous()
             v_new = torch.cat([v[:, :, :n_sink, :], v[:, :, -win:, :]], dim=2).contiguous()
-            past_key_values.key_cache[layer_idx] = k_new
-            past_key_values.value_cache[layer_idx] = v_new
+            _set_layer_kv(past_key_values, layer_idx, k_new, v_new)
             total_bytes += fp16_kv_bytes(int(k_new.numel()), int(v_new.numel()))
         elif method.startswith("kivi_"):
             bits = int(method.split("_")[1].replace("bit", ""))
             pol = KIVIKV(bits=bits, group_size=32, residual_size=32)
             pol.update(k, v)
             k_hat, v_hat = pol.read()
-            past_key_values.key_cache[layer_idx] = k_hat
-            past_key_values.value_cache[layer_idx] = v_hat
+            _set_layer_kv(
+                past_key_values,
+                layer_idx,
+                k_hat.to(device=k.device, dtype=k.dtype).contiguous(),
+                v_hat.to(device=v.device, dtype=v.dtype).contiguous(),
+            )
             total_bytes += pol.bytes_used()
         else:
             raise ValueError(f"Unsupported Colab sweep method: {method}")
@@ -116,7 +143,7 @@ def run_colab_sweep(
 ) -> None:
     """Run real long-context needle retrieval sweeps on a CUDA GPU."""
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore[import-not-found]
 
     hw = _detect_cuda_hardware()
     tokenizer = AutoTokenizer.from_pretrained(model_id)
@@ -163,12 +190,14 @@ def run_colab_sweep(
                     next_tok = out.logits[:, -1:, :].argmax(dim=-1)
                     generated: list[int] = [int(next_tok.item())]
                     step_ms: list[float] = []
-                    for _ in range(15):
+                    for step in range(24):
+                        pos_ids = torch.tensor([[prompt_tokens + step]], device="cuda")
                         torch.cuda.synchronize()
                         ts = time.perf_counter()
                         with torch.no_grad():
                             step_out = model(
                                 input_ids=next_tok,
+                                position_ids=pos_ids,
                                 past_key_values=pkv,
                                 use_cache=True,
                             )
@@ -227,12 +256,17 @@ def run_colab_sweep(
                 )
                 fh.write(json.dumps(rec.model_dump()) + "\n")
                 fh.flush()
+                print(
+                    f"[ctx={ctx} {method:<14}] recall={hits}/{n} "
+                    f"kv_b/tok={mean_kv_b:.1f} ({mean_bits:.2f}b) "
+                    f"prefill={mean_prefill:.0f}tok/s tpot={mean_tpot:.2f}ms"
+                )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Colab Pro GPU KV-cache compression sweep.")
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
-    parser.add_argument("--context-lens", nargs="+", type=int, default=[4096, 8192, 16384, 32768])
+    parser.add_argument("--context-lens", nargs="+", type=int, default=[2048, 4096, 8192])
     parser.add_argument(
         "--methods",
         nargs="+",
