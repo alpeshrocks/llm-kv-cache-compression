@@ -1,0 +1,56 @@
+{
+  "any_available": false,
+  "engines": [
+    {
+      "engine": "llama.cpp (llama-cli)",
+      "available": false,
+      "binary_or_module": "llama-cli",
+      "kv_flags": [
+        "-ctk",
+        "-ctv"
+      ],
+      "supported_kv_modes": [
+        "f16",
+        "q8_0",
+        "q4_0"
+      ],
+      "suggested_command": "llama-cli -m <model.gguf> -c 8192 -ctk q4_0 -ctv q4_0 -p \"<prompt>\" -n 32",
+      "notes": "Not installed on PATH; install llama.cpp and supply a local GGUF model."
+    },
+    {
+      "engine": "llama.cpp (llama-bench)",
+      "available": false,
+      "binary_or_module": "llama-bench",
+      "kv_flags": [
+        "-ctk",
+        "-ctv",
+        "-p",
+        "-n"
+      ],
+      "supported_kv_modes": [
+        "f16",
+        "q8_0",
+        "q4_0"
+      ],
+      "suggested_command": "llama-bench -m <model.gguf> -p 4096 -n 128 -ctk f16,q8_0,q4_0 -ctv f16,q8_0,q4_0",
+      "notes": "Not installed on PATH; install llama.cpp to measure real KV bandwidth."
+    },
+    {
+      "engine": "mlx-lm",
+      "available": false,
+      "binary_or_module": "mlx_lm",
+      "kv_flags": [
+        "--kv-bits",
+        "--kv-group-size",
+        "--quantized-kv-start"
+      ],
+      "supported_kv_modes": [
+        "fp16",
+        "8",
+        "4"
+      ],
+      "suggested_command": "python -m mlx_lm.generate --model <local-mlx-model> --kv-bits 4 --kv-group-size 64 --prompt \"<prompt>\" --max-tokens 32",
+      "notes": "Module mlx_lm not installed in this environment."
+    }
+  ]
+}
