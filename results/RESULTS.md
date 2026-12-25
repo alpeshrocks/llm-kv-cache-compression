@@ -71,18 +71,27 @@ Source files:
 | `kivi_4bit` | quant-4b | 39.8% | 0.9996 | 0.000898 | 11.58 |
 | `kivi_2bit` | quant-2b | 28.9% | 0.9883 | 0.023316 | 14.35 |
 
-## Not yet run (Colab Pro GPU / real-engine audits)
+## Measured on Colab Pro GPU (Real Open-Weight Models)
 
-These sweeps require a GPU or local engine binaries plus model weights and have NOT been run here:
+Real GPU needle-in-a-haystack runs from `results/colab/*.jsonl` (`is_simulated=false`).
 
-```bash
-# Colab Pro L4/A100 long-context sweep (4k-32k) on Qwen/Qwen2.5-1.5B-Instruct / 7B-Instruct
-python scripts/run_colab.py --model Qwen/Qwen2.5-1.5B-Instruct --context-lens 4096 8192 16384 32768
-python scripts/run_colab.py --model Qwen/Qwen2.5-7B-Instruct --context-lens 4096 8192 16384
-
-# Optional local llama.cpp KV quantization audit (if llama-bench is installed)
-llama-bench -m <model.gguf> -p 4096 -n 128 -ctk f16,q8_0,q4_0 -ctv f16,q8_0,q4_0
-
-# Optional local mlx-lm KV quantization audit (if mlx_lm and local weights are installed)
-python -m mlx_lm.generate --model <local-mlx-model> --kv-bits 4 --kv-group-size 64 --prompt "<prompt>" --max-tokens 32
-```
+| Model | GPU | Ctx | Method | KV B/tok | KV bits | Recall | Prefill (tok/s) | TPOT (ms) |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 2048 | `full_fp16` | 28672.0 | 16.00 | 100% | 665 | 51.18 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 2048 | `sliding_window` | 7166.1 | 4.00 | 33% | 767 | 44.72 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 2048 | `streaming_llm` | 7166.1 | 4.00 | 33% | 761 | 48.57 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 2048 | `kivi_8bit` | 16671.7 | 9.30 | 100% | 756 | 48.65 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 2048 | `kivi_4bit` | 9814.4 | 5.48 | 100% | 743 | 49.81 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 2048 | `kivi_2bit` | 6385.8 | 3.56 | 67% | 735 | 47.19 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 4096 | `full_fp16` | 28672.0 | 16.00 | 67% | 666 | 46.53 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 4096 | `sliding_window` | 7165.1 | 4.00 | 33% | 661 | 48.74 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 4096 | `streaming_llm` | 7165.1 | 4.00 | 33% | 649 | 48.48 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 4096 | `kivi_8bit` | 16338.7 | 9.12 | 100% | 635 | 52.86 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 4096 | `kivi_4bit` | 9291.1 | 5.18 | 100% | 635 | 44.62 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 4096 | `kivi_2bit` | 5767.3 | 3.22 | 67% | 626 | 47.85 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 8192 | `full_fp16` | 28672.0 | 16.00 | 67% | 543 | 53.13 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 8192 | `sliding_window` | 7165.5 | 4.00 | 33% | 547 | 46.70 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 8192 | `streaming_llm` | 7165.5 | 4.00 | 0% | 547 | 49.87 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 8192 | `kivi_8bit` | 16270.1 | 9.08 | 67% | 547 | 51.17 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 8192 | `kivi_4bit` | 9183.3 | 5.12 | 100% | 542 | 54.69 |
+| `Qwen/Qwen2.5-1.5B-Instruct` | `Tesla T4` | 8192 | `kivi_2bit` | 5639.9 | 3.15 | 100% | 539 | 53.71 |
